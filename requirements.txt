@@ -1,0 +1,6 @@
+PyYAML>=6.0
+weasyprint>=60.0
+jinja2>=3.1.2
+regex>=2023.10.3
+python-docx>=1.1.0
+paramiko>=3.0.0  # For live SSH connection to F5

@@ -1,0 +1,669 @@
+# =============================================================================
+# CIS F5 Networks Benchmark v1.0.0 - Complete Assessment Rules
+# =============================================================================
+# Fuente: CIS F5 Networks Benchmark
+# Versión: 1.0.0
+# Objetivo: Guía prescriptiva para configuración segura de dispositivos F5
+# =============================================================================
+
+rules:
+  # ==========================================================================
+  # 1. GESTIÓN DE CUENTAS (ACCOUNTS)
+  # ==========================================================================
+  
+  # --------------------------------------------------------------------------
+  # 1.1 Contraseñas (Passwords)
+  # --------------------------------------------------------------------------
+  
+  - id: "CIS-1.1.1"
+    title: "Ensure default password of root is not allowed"
+    severity: "Critical"
+    category: "Account Management"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "password_policy"
+    pattern: "auth user root"
+    expected_value: "encrypted-password"
+    remediation: "Cambiar la contraseña de root desde la instalación. No usar contraseña por defecto."
+    rationale: "El uso de contraseñas por defecto en root compromete la seguridad del sistema."
+    tmsh_command: |
+      # Cambiar contraseña de root (ejecutar en bash)
+      passwd root
+      
+      # Verificar que la contraseña se haya cambiado
+      tmsh list auth user root encrypted-password
+    tmsh_query: "list auth user root"
+
+  - id: "CIS-1.1.2"
+    title: "Ensure default password of admin is not used"
+    severity: "Critical"
+    category: "Account Management"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "password_policy"
+    pattern: "auth user admin"
+    expected_value: "encrypted-password"
+    remediation: "Cambiar la contraseña del usuario admin. No usar contraseña por defecto."
+    rationale: "El uso de contraseñas por defecto en admin permite acceso no autorizado con privilegios completos."
+    tmsh_command: |
+      # Cambiar contraseña de admin
+      tmsh modify auth user admin password <new-secure-password>
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth user admin"
+
+  - id: "CIS-1.1.3"
+    title: "Configure Secure Password Policy"
+    severity: "High"
+    category: "Account Management"
+    cis_profile: "Level 1"
+    cis_type: "Manual"
+    requires_module: null
+    check_type: "config_block"
+    pattern: "auth password-policy"
+    expected_value: "policy-enforcement enabled"
+    remediation: "Configurar política de contraseñas segura según CIS Controls v8."
+    rationale: "Una política de contraseñas robusta previene ataques de fuerza bruta y adivinación."
+    tmsh_command: |
+      # Configurar política de contraseñas segura
+      tmsh modify auth password-policy policy-enforcement enabled
+      tmsh modify auth password-policy minimum-length 14
+      tmsh modify auth password-policy required-lowercase 1
+      tmsh modify auth password-policy required-uppercase 1
+      tmsh modify auth password-policy required-numeric 1
+      tmsh modify auth password-policy required-special 1
+      tmsh modify auth password-policy password-memory 24
+      tmsh modify auth password-policy max-login-failures 3
+      tmsh modify auth password-policy min-duration 90
+      tmsh modify auth password-policy max-duration 180
+      tmsh modify auth password-policy expiration-warning 14
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth password-policy"
+
+  # ==========================================================================
+  # 2. AUTENTICACIÓN, AUTORIZACIÓN Y AUDITORÍA (AAA)
+  # ==========================================================================
+  
+  - id: "CIS-2.1"
+    title: "Ensure Remote RADIUS is used for Authentication Only"
+    severity: "Medium"
+    category: "Authentication"
+    cis_profile: "Level 2"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "auth remote-user"
+    expected_value: "default-role|remote-console-access"
+    remediation: "Configurar RADIUS solo para autenticación, usar LDAP para autorización."
+    rationale: "Separar autenticación y autorización mejora la seguridad y auditabilidad."
+    tmsh_command: |
+      # Configurar Remote Authentication con RADIUS
+      tmsh modify auth remote-user default-role no-access
+      tmsh modify auth remote-user remote-console-access disabled
+      
+      # Configurar servidor RADIUS primario
+      tmsh create auth radius-server primary-radius { server 10.0.0.100 secret <shared-secret> }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth remote-user"
+
+  - id: "CIS-2.2"
+    title: "Ensure redundant remote authentication servers are configured"
+    severity: "Medium"
+    category: "Authentication"
+    cis_profile: "Level 2"
+    cis_type: "Manual"
+    requires_module: null
+    check_type: "config_exists"
+    pattern: "auth radius-server"
+    expected_value: "multiple_servers"
+    remediation: "Configurar servidores RADIUS primario y secundario para redundancia."
+    rationale: "Un solo servidor de autenticación representa un punto único de fallo."
+    tmsh_command: |
+      # Configurar servidor RADIUS primario
+      tmsh create auth radius-server primary-radius { server 10.0.0.100 secret <secret1> }
+      
+      # Configurar servidor RADIUS secundario
+      tmsh create auth radius-server secondary-radius { server 10.0.0.101 secret <secret2> }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth radius-server"
+
+  - id: "CIS-2.3"
+    title: "Ensure Fallback to Local option is disabled"
+    severity: "High"
+    category: "Authentication"
+    cis_profile: "Level 2"
+    cis_type: "Manual"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "auth source"
+    expected_value: "fallback disabled"
+    remediation: "Deshabilitar fallback a autenticación local cuando se usa AAA remoto."
+    rationale: "El fallback local puede ser explotado si el servidor remoto es inaccesible."
+    tmsh_command: |
+      # Deshabilitar fallback a autenticación local
+      tmsh modify auth source fallback false
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth source"
+
+  - id: "CIS-2.4"
+    title: "Ensure External Users role is set to No Access"
+    severity: "High"
+    category: "Authentication"
+    cis_profile: "Level 2"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "auth remote-user"
+    expected_value: "default-role no-access"
+    remediation: "Configurar rol por defecto de usuarios externos como 'No Access'."
+    rationale: "Evitar roles preconfigurados por defecto que otorguen acceso no deseado."
+    tmsh_command: |
+      # Configurar rol por defecto para usuarios remotos
+      tmsh modify auth remote-user default-role no-access
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth remote-user"
+
+  - id: "CIS-2.5"
+    title: "Ensure External Users has access to needed Partitions only"
+    severity: "Medium"
+    category: "Authentication"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "auth remote-user"
+    expected_value: "default-partition"
+    remediation: "Configurar acceso a particiones específicas, no a 'All'."
+    rationale: "Limitar acceso a particiones reduce el impacto de cuentas comprometidas."
+    tmsh_command: |
+      # Configurar partición por defecto para usuarios remotos
+      tmsh modify auth remote-user default-partition Common
+      
+      # Para usuarios específicos, asignar particiones explícitas
+      # tmsh modify auth user <username> partition-access add { <partition> { role <role> } }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth remote-user"
+
+  - id: "CIS-2.6"
+    title: "Ensure External Users Terminal Access is Disabled"
+    severity: "High"
+    category: "Authentication"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "auth remote-user"
+    expected_value: "remote-console-access disabled"
+    remediation: "Deshabilitar acceso a terminal para usuarios externos."
+    rationale: "El acceso a terminal permite ejecución de comandos del sistema operativo."
+    tmsh_command: |
+      # Deshabilitar acceso a consola remota para usuarios externos
+      tmsh modify auth remote-user remote-console-access disabled
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list auth remote-user"
+
+  # ==========================================================================
+  # 3. GESTIÓN DE INTERFAZ GUI (WEB)
+  # ==========================================================================
+  
+  - id: "CIS-3.1"
+    title: "Ensure Idle timeout is <= 10 minutes for Configuration utility"
+    severity: "Medium"
+    category: "Web Interface"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys httpd"
+    expected_value: "auth-pam-idle-timeout [1-6][0-9]{0,2}"
+    remediation: "Configurar timeout de inactividad a 600 segundos o menos."
+    rationale: "Sesiones abandonadas pueden ser secuestradas por atacantes."
+    tmsh_command: |
+      # Configurar timeout de inactividad para GUI (600 segundos = 10 minutos)
+      tmsh modify sys httpd auth-pam-idle-timeout 600
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys httpd"
+
+  - id: "CIS-3.2"
+    title: "Ensure access to Configuration utility uses TLS v1.2 or later"
+    severity: "Critical"
+    category: "Web Interface"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys httpd ssl-protocol"
+    expected_value: "TLSv1.2"
+    remediation: "Ejecutar: tmsh modify /sys httpd ssl-protocol 'TLSv1.2'"
+    rationale: "Restringir la utilidad de configuración para usar TLS versión 1.2 es recomendado."
+    tmsh_command: |
+      # Configurar protocolo SSL/TLS para GUI
+      tmsh modify /sys httpd ssl-protocol "TLSv1.2"
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys httpd ssl-protocol"
+
+  - id: "CIS-3.3"
+    title: "Ensure access to Configuration utility is restricted to needed IPs"
+    severity: "High"
+    category: "Web Interface"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys httpd"
+    expected_value: "allow.*\\d+\\.\\d+\\.\\d+\\.\\d+"
+    remediation: "Restringir acceso a GUI a rangos de IP específicos."
+    rationale: "Acceso irrestricto (ALL) expone la interfaz de gestión a ataques."
+    tmsh_command: |
+      # Restringir acceso a GUI a IPs específicas
+      tmsh modify sys httpd allow replace-all-with { 10.0.0.0/8 192.168.1.0/24 }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys httpd allow"
+
+  # ==========================================================================
+  # 4. GESTIÓN DE INTERFAZ CLI (SSH/CONSOLE)
+  # ==========================================================================
+  
+  - id: "CIS-4.1"
+    title: "Ensure Prelogin Login Banner is set"
+    severity: "Medium"
+    category: "CLI Access"
+    cis_profile: "Level 1"
+    cis_type: "Manual"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys sshd"
+    expected_value: "banner enabled"
+    remediation: "Habilitar banner de seguridad en pantalla de login SSH."
+    rationale: "Un banner de advertencia es requerido para acciones legales contra intrusos."
+    tmsh_command: |
+      # Habilitar banner de login SSH
+      tmsh modify sys sshd banner enabled
+      tmsh modify sys sshd banner-text "AUTHORIZED ACCESS ONLY. All activity is monitored and logged."
+      
+      # Habilitar banner de GUI
+      tmsh modify sys global-settings gui-security-banner enabled
+      tmsh modify sys global-settings gui-security-banner-text "AUTHORIZED ACCESS ONLY"
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys sshd"
+
+  - id: "CIS-4.2"
+    title: "Ensure SSH Idle Timeout is <= 600 seconds"
+    severity: "Medium"
+    category: "CLI Access"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys sshd inactivity-timeout"
+    expected_value: "[1-6][0-9]{0,2}"
+    remediation: "Configurar timeout de inactividad SSH a 600 segundos o menos."
+    rationale: "Sesiones SSH abandonadas representan riesgo de acceso no autorizado."
+    tmsh_command: |
+      # Configurar timeout de inactividad SSH (600 segundos = 10 minutos)
+      tmsh modify sys sshd inactivity-timeout 600
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys sshd"
+
+  - id: "CIS-4.3"
+    title: "Ensure tmsh Idle Timeout is <= 600 seconds"
+    severity: "Medium"
+    category: "CLI Access"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "cli global-settings idle-timeout"
+    expected_value: "[1-6][0-9]{0,2}"
+    remediation: "Configurar timeout de inactividad de tmsh a 600 segundos o menos."
+    rationale: "Sesiones tmsh abandonadas permiten acceso no autorizado."
+    tmsh_command: |
+      # Configurar timeout de inactividad tmsh (600 segundos)
+      tmsh modify cli global-settings idle-timeout 600
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list cli global-settings"
+
+  - id: "CIS-4.4"
+    title: "Ensure Console Idle Timeout is <= 600 seconds"
+    severity: "Medium"
+    category: "CLI Access"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys global-settings console-inactivity-timeout"
+    expected_value: "[1-6][0-9]{0,2}"
+    remediation: "Configurar timeout de inactividad de consola a 600 segundos o menos."
+    rationale: "Sesiones de consola abandonadas son un riesgo de acceso físico."
+    tmsh_command: |
+      # Configurar timeout de inactividad de consola (600 segundos)
+      tmsh modify sys global-settings console-inactivity-timeout 600
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys global-settings"
+
+  - id: "CIS-4.5"
+    title: "Ensure minimum SSH Encryption algorithm is aes128-cbc or stronger"
+    severity: "High"
+    category: "CLI Access"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys sshd"
+    expected_value: "include.*(aes128|aes256)"
+    remediation: "Configurar algoritmos de cifrado SSH fuertes (AES-128/256)."
+    rationale: "Algoritmos de cifrado débiles pueden ser comprometidos."
+    tmsh_command: |
+      # Configurar algoritmos de cifrado SSH fuertes
+      tmsh modify sys sshd include "Ciphers aes256-ctr,aes192-ctr,aes128-ctr,aes256-cbc,aes192-cbc,aes128-cbc"
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys sshd include"
+
+  - id: "CIS-4.6"
+    title: "Ensure SSH MAC algorithm is set to hmac-sha2-256 or stronger"
+    severity: "High"
+    category: "CLI Access"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys sshd"
+    expected_value: "include.*(hmac-sha2|hmac-sha512)"
+    remediation: "Configurar algoritmos MAC SSH fuertes (SHA-256/512)."
+    rationale: "Algoritmos MAC débiles (MD5, SHA1) tienen vulnerabilidades conocidas."
+    tmsh_command: |
+      # Configurar algoritmos MAC SSH fuertes
+      tmsh modify sys sshd include "MACs hmac-sha2-512,hmac-sha2-256"
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys sshd include"
+
+  - id: "CIS-4.8"
+    title: "Ensure SSH access is restricted to needed IPs"
+    severity: "High"
+    category: "CLI Access"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys sshd allow"
+    expected_value: "\\d+\\.\\d+\\.\\d+\\.\\d+"
+    remediation: "Restringir acceso SSH a rangos de IP específicos."
+    rationale: "Acceso SSH irrestricto expone el sistema a ataques de fuerza bruta."
+    tmsh_command: |
+      # Restringir acceso SSH a IPs específicas
+      tmsh modify sys sshd allow replace-all-with { 10.0.0.0/8 192.168.1.0/24 }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys sshd allow"
+
+  # ==========================================================================
+  # 5. SISTEMA (SYSTEM)
+  # ==========================================================================
+  
+  - id: "CIS-5.1"
+    title: "Ensure redundant NTP servers are configured"
+    severity: "Medium"
+    category: "System Settings"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "config_exists"
+    pattern: "sys ntp servers"
+    expected_value: "multiple_servers"
+    remediation: "Configurar múltiples servidores NTP para redundancia."
+    rationale: "Un solo servidor NTP representa un punto único de fallo."
+    tmsh_command: |
+      # Configurar múltiples servidores NTP
+      tmsh modify sys ntp servers replace-all-with { 0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys ntp"
+
+  - id: "CIS-5.3"
+    title: "Ensure port lockdown for self IP is set"
+    severity: "High"
+    category: "System Settings"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "net self-allow"
+    expected_value: "allow-service (none|add)"
+    remediation: "Configurar port lockdown en Self-IPs para restringir servicios."
+    rationale: "Self-IPs con 'Allow All' o 'Default' exponen servicios innecesarios."
+    tmsh_command: |
+      # Configurar port lockdown restrictivo en Self-IPs
+      # Para Self-IP que no necesita escuchar:
+      tmsh modify net self <self-ip-name> allow-service none
+      
+      # Para Self-IP que necesita servicios específicos:
+      tmsh modify net self <self-ip-name> allow-service replace-all-with { tcp:443 tcp:22 }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list net self"
+
+  - id: "CIS-5.4"
+    title: "Ensure unused services are disabled"
+    severity: "Medium"
+    category: "System Settings"
+    cis_profile: "Level 1"
+    cis_type: "Manual"
+    requires_module: null
+    check_type: "service_check"
+    pattern: "sys service"
+    expected_value: "disabled"
+    remediation: "Deshabilitar servicios no utilizados para reducir superficie de ataque."
+    rationale: "Servicios innecesarios aumentan la superficie de ataque del sistema."
+    tmsh_command: |
+      # Listar servicios activos
+      tmsh list sys service
+      
+      # Deshabilitar servicios no necesarios (ejemplo)
+      tmsh modify sys service snmpd service disabled
+      tmsh modify sys service ntpd service disabled  # Si no se usa NTP
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys service"
+
+  # ==========================================================================
+  # 6. MONITOREO Y AUDITORÍA (MONITORING AND AUDITING)
+  # ==========================================================================
+  
+  - id: "CIS-6.1"
+    title: "Ensure SNMP access is allowed to trusted agents IPs only"
+    severity: "High"
+    category: "Monitoring"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys snmp allowed-addresses"
+    expected_value: "\\d+\\.\\d+\\.\\d+\\.\\d+"
+    remediation: "Restringir acceso SNMP a IPs de agentes de monitoreo autorizados."
+    rationale: "Acceso SNMP irrestricto permite enumeración del sistema."
+    tmsh_command: |
+      # Restringir acceso SNMP a IPs específicas
+      tmsh modify sys snmp allowed-addresses replace-all-with { 10.0.0.100 10.0.0.101 }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys snmp"
+
+  - id: "CIS-6.2"
+    title: "Ensure minimum SNMP version is set to V3"
+    severity: "High"
+    category: "Monitoring"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys snmp"
+    expected_value: "v3"
+    remediation: "Usar solo SNMP v3 con autenticación y cifrado."
+    rationale: "SNMP v1/v2c transmiten datos en texto claro, incluyendo community strings."
+    tmsh_command: |
+      # Eliminar comunidades SNMP v1/v2c
+      tmsh delete sys snmp communities all
+      
+      # Configurar usuario SNMP v3 con autenticación y privacidad
+      tmsh create sys snmp users snmpv3user { auth-password <auth-pass> auth-protocol sha privacy-password <priv-pass> privacy-protocol aes }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys snmp"
+
+  - id: "CIS-6.3"
+    title: "Ensure to lockdown access logs to 'Administrator, Resource Administrator and Auditor' roles only"
+    severity: "Medium"
+    category: "Monitoring"
+    cis_profile: "Level 1"
+    cis_type: "Manual"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys db ui.logaccess"
+    expected_value: "manual_check"
+    remediation: "Verificar manualmente que el acceso a logs esté restringido a roles autorizados."
+    rationale: "Logs contienen información sensible y deben ser accesibles solo por personal autorizado."
+    tmsh_command: |
+      # Verificar configuración de acceso a logs
+      tmsh list sys db ui.logaccess.*
+    tmsh_query: "list sys db ui.logaccess.*"
+
+  - id: "CIS-6.4"
+    title: "Ensure audit logging for MCP, tmsh and GUI is enabled"
+    severity: "High"
+    category: "Monitoring"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "sys db"
+    expected_value: "audit"
+    remediation: "Habilitar logging de auditoría para MCP, tmsh y GUI."
+    rationale: "Sin auditoría, no es posible detectar ni investigar incidentes de seguridad."
+    tmsh_command: |
+      # Habilitar audit logging
+      tmsh modify sys db audit.forward.destination value remote
+      tmsh modify sys db audit.forward.loginaudit value enabled
+      tmsh modify sys db audit.forward.mcpaudit value enabled
+      tmsh modify sys db audit.forward.tmsh value enabled
+      
+      # Configurar nivel de logging
+      tmsh modify sys db log.level value informational
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys db audit*"
+
+  - id: "CIS-6.5"
+    title: "Ensure Remote Syslog Servers are configured"
+    severity: "High"
+    category: "Monitoring"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "config_exists"
+    pattern: "sys log-config destination remote-syslog"
+    expected_value: "server"
+    remediation: "Configurar al menos un servidor syslog remoto para centralización de logs."
+    rationale: "Logs locales pueden ser manipulados; logs remotos preservan evidencia forense."
+    tmsh_command: |
+      # Crear destino de syslog remoto
+      tmsh create sys log-config destination remote-syslog remote-syslog-server { remote-high-speed-log remote-pool { members add { 10.0.0.200:514 10.0.0.201:514 } } }
+      
+      # Alternativa: Configurar syslog tradicional
+      tmsh modify sys syslog remote-servers add { mysyslog { host 10.0.0.200 remote-port 514 } }
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list sys syslog"
+
+  # ==========================================================================
+  # CONTROLES ADICIONALES DE SEGURIDAD
+  # ==========================================================================
+  
+  - id: "CIS-SSL-1"
+    title: "Ensure SSL/TLS profiles use secure protocols"
+    severity: "High"
+    category: "SSL/TLS Configuration"
+    cis_profile: "Level 1"
+    cis_type: "Automated"
+    requires_module: null
+    check_type: "regex_match"
+    pattern: "ltm profile client-ssl"
+    expected_value: "options.*no-tlsv1.*no-sslv3"
+    remediation: "Deshabilitar protocolos SSL/TLS obsoletos en perfiles de cliente."
+    rationale: "SSLv3 y TLS 1.0/1.1 tienen vulnerabilidades críticas conocidas."
+    tmsh_command: |
+      # Modificar perfil SSL de cliente para deshabilitar protocolos inseguros
+      tmsh modify ltm profile client-ssl <profile-name> options { no-sslv2 no-sslv3 no-tlsv1 no-tlsv1.1 }
+      
+      # Configurar cipher suites fuertes
+      tmsh modify ltm profile client-ssl <profile-name> ciphers "DEFAULT:!RC4:!3DES:!aNULL:!eNULL:!LOW:!EXP"
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list ltm profile client-ssl"
+
+  - id: "CIS-HA-1"
+    title: "Ensure HA failover communication is encrypted"
+    severity: "High"
+    category: "High Availability"
+    cis_profile: "Level 1"
+    cis_type: "Manual"
+    requires_module: null
+    check_type: "config_exists"
+    pattern: "cm device"
+    expected_value: "config-sync-ip"
+    remediation: "Configurar comunicación HA cifrada entre dispositivos."
+    rationale: "Tráfico de sincronización no cifrado puede ser interceptado."
+    tmsh_command: |
+      # La sincronización de configuración usa SSL por defecto
+      # Verificar configuración de sincronización
+      tmsh list cm device
+      
+      # Configurar IP de sincronización en interfaz dedicada
+      tmsh modify cm device <device-name> configsync-ip <sync-ip>
+      
+      # Guardar configuración
+      tmsh save sys config
+    tmsh_query: "list cm device"
